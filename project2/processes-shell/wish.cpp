@@ -194,143 +194,157 @@ int main(int argc, char* argv[]){
                 exit(1);
             }
             while(getline(batchFile, commandLine)){
-                buffer = new char[commandLine.length() + 1];
-                strcpy(buffer, commandLine.c_str());
-                token = strtok(buffer, " \t");
-                args.clear();
-                while(token != NULL){
-                    args.push_back(token);
-                    token = strtok(NULL, " \t");
+                size_t start = 0;
+                size_t posOfAND = commandLine.find('&', start);
+                commandsInOneLine.clear();
+                while(posOfAND != string::npos){
+                    commandsInOneLine.push_back(commandLine.substr(start, posOfAND - start));
+                    start = posOfAND + 1;
+                    posOfAND = commandLine.find('&', start);
                 }
-                vector<string> findRedirection;
-                for(size_t k = 0; k < args.size(); k++){
-                    string currentToken = args[k];
-                    size_t pos = currentToken.find('>');
-                    if(pos == string::npos){
-                        findRedirection.push_back(currentToken);
+                commandsInOneLine.push_back(commandLine.substr(start));
+                for(size_t t = 0; t < commandsInOneLine.size(); t++){
+                    buffer = new char[commandsInOneLine[t].length() + 1];
+                    strcpy(buffer, commandsInOneLine[t].c_str());
+                    token = strtok(buffer, " \t");
+                    args.clear();
+                    while(token != NULL){
+                        args.push_back(token);
+                        token = strtok(NULL, " \t");
                     }
-                    else{
-                        string command = currentToken.substr(0, currentToken.find(">"));
-                        if(!command.empty()){
-                            findRedirection.push_back(command);
+                    vector<string> findRedirection;
+                    for(size_t k = 0; k < args.size(); k++){
+                        string currentToken = args[k];
+                        size_t pos = currentToken.find('>');
+                        if(pos == string::npos){
+                            findRedirection.push_back(currentToken);
                         }
-                        findRedirection.push_back(">");
-                        string outFile = currentToken.substr(currentToken.find(">") + 1);
-                        if(!outFile.empty()){
-                            findRedirection.push_back(outFile);
+                        else{
+                            string command = currentToken.substr(0, currentToken.find(">"));
+                            if(!command.empty()){
+                                findRedirection.push_back(command);
+                            }
+                            findRedirection.push_back(">");
+                            string outFile = currentToken.substr(currentToken.find(">") + 1);
+                            if(!outFile.empty()){
+                                findRedirection.push_back(outFile);
+                            }
                         }
                     }
-                }
-                int redirectionCount = 0;
-                for(size_t l = 0; l < findRedirection.size(); l++){
-                    if(strcmp(findRedirection[l].c_str(), ">") == 0){
-                        redirectionCount++;
+                    int redirectionCount = 0;
+                    for(size_t l = 0; l < findRedirection.size(); l++){
+                        if(strcmp(findRedirection[l].c_str(), ">") == 0){
+                            redirectionCount++;
+                        }
                     }
-                }
-                if(findRedirection.empty()){
-                    delete[] buffer;
-                    continue;
-                }
-                if(redirectionCount > 1 || findRedirection[0] == ">" || findRedirection[findRedirection.size() - 1] == ">" || (redirectionCount == 1 && findRedirection[findRedirection.size() - 2] != ">")){
-                    write(STDERR_FILENO, error_message, strlen(error_message));
-                    delete[] buffer;
-                    continue;
-                }
-                string outFileName;
-                for(size_t m = 0; m < findRedirection.size(); m++){
-                    if(findRedirection[m] == ">"){
-                        outFileName = findRedirection[m + 1];
-                        break;
+                    if(findRedirection.empty()){
+                        delete[] buffer;
+                        continue;
                     }
-                }
-                args.clear();
-                for(size_t n = 0; n < findRedirection.size(); n++){
-                    if(findRedirection[n] == ">"){
-                        break;
-                    }
-                    args.push_back(const_cast<char*>(findRedirection[n].c_str()));
-                }
-                if(args.empty()){
-                    delete[] buffer;
-                    continue;
-                }
-                if(strcmp(args[0], "exit") == 0){
-                    if(args.size() == 1){
-                        exit(0);
-                    }
-                    else{
+                    if(redirectionCount > 1 || findRedirection[0] == ">" || findRedirection[findRedirection.size() - 1] == ">" || (redirectionCount == 1 && findRedirection[findRedirection.size() - 2] != ">")){
                         write(STDERR_FILENO, error_message, strlen(error_message));
                         delete[] buffer;
                         continue;
                     }
-                }
-                if(strcmp(args[0], "cd") == 0){
-                    if(args.size() != 2){
-                        write(STDERR_FILENO, error_message, strlen(error_message));
-                        delete[] buffer;
-                        continue;
-                    }
-                    else{
-                        if(chdir(args[1]) != 0){
-                            write(STDERR_FILENO, error_message, strlen(error_message));
-                        }
-                        delete[] buffer;
-                        continue;
-                    }
-                }
-                if(strcmp(args[0], "path") == 0){
-                    paths.clear();
-                    for(size_t i = 1; i < args.size(); i++){
-                        paths.push_back(string(args[i]) + "/");
-                    }
-                    delete[] buffer;
-                    continue;
-                }
-                args.push_back(NULL);
-                found = -1;
-                for(size_t j = 0; j < paths.size(); j++){
-                    found = access((paths[j] + args[0]).c_str(), X_OK);
-                    if(found == 0){
-                        pid_t pid = fork();
-                        if(pid > 0){
-                            wait(NULL);
-                            delete[] buffer;
+                    string outFileName;
+                    for(size_t m = 0; m < findRedirection.size(); m++){
+                        if(findRedirection[m] == ">"){
+                            outFileName = findRedirection[m + 1];
                             break;
                         }
-                        else if(pid == 0){
-                            int fileDescriptor;
-                            int dup2Check;
-                            if(!outFileName.empty()){
-                                fileDescriptor = open(outFileName.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-                                if(fileDescriptor < 0){
-                                    write(STDERR_FILENO, error_message, strlen(error_message));
-                                    exit(1);
-                                }
-                                dup2Check = dup2(fileDescriptor, STDOUT_FILENO);
-                                if(dup2Check < 0){
-                                    write(STDERR_FILENO, error_message, strlen(error_message));
-                                    exit(1);
-                                }
-                                dup2Check = dup2(fileDescriptor, STDERR_FILENO);
-                                if(dup2Check < 0){
-                                    write(STDERR_FILENO, error_message, strlen(error_message));
-                                    exit(1);
-                                }
-                                close(fileDescriptor);
-                            }
-                            execv((paths[j] + args[0]).c_str(), args.data());
-                            write(STDERR_FILENO, error_message, strlen(error_message));
-                            exit(1);
+                    }
+                    args.clear();
+                    for(size_t n = 0; n < findRedirection.size(); n++){
+                        if(findRedirection[n] == ">"){
+                            break;
+                        }
+                        args.push_back(const_cast<char*>(findRedirection[n].c_str()));
+                    }
+                    if(args.empty()){
+                        delete[] buffer;
+                        continue;
+                    }
+                    if(strcmp(args[0], "exit") == 0){
+                        if(args.size() == 1){
+                            exit(0);
                         }
                         else{
                             write(STDERR_FILENO, error_message, strlen(error_message));
                             delete[] buffer;
+                            continue;
                         }
                     }
+                    if(strcmp(args[0], "cd") == 0){
+                        if(args.size() != 2){
+                            write(STDERR_FILENO, error_message, strlen(error_message));
+                            delete[] buffer;
+                            continue;
+                        }
+                        else{
+                            if(chdir(args[1]) != 0){
+                                write(STDERR_FILENO, error_message, strlen(error_message));
+                            }
+                            delete[] buffer;
+                            continue;
+                        }
+                    }
+                    if(strcmp(args[0], "path") == 0){
+                        paths.clear();
+                        for(size_t i = 1; i < args.size(); i++){
+                            paths.push_back(string(args[i]) + "/");
+                        }
+                        delete[] buffer;
+                        continue;
+                    }
+                    args.push_back(NULL);
+                    found = -1;
+                    for(size_t j = 0; j < paths.size(); j++){
+                        found = access((paths[j] + args[0]).c_str(), X_OK);
+                        if(found == 0){
+                            pid_t pid = fork();
+                            if(pid > 0){
+                                childPids.push_back(pid);
+                                delete[] buffer;
+                                break;
+                            }
+                            else if(pid == 0){
+                                int fileDescriptor;
+                                int dup2Check;
+                                if(!outFileName.empty()){
+                                    fileDescriptor = open(outFileName.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                                    if(fileDescriptor < 0){
+                                        write(STDERR_FILENO, error_message, strlen(error_message));
+                                        exit(1);
+                                    }
+                                    dup2Check = dup2(fileDescriptor, STDOUT_FILENO);
+                                    if(dup2Check < 0){
+                                        write(STDERR_FILENO, error_message, strlen(error_message));
+                                        exit(1);
+                                    }
+                                    dup2Check = dup2(fileDescriptor, STDERR_FILENO);
+                                    if(dup2Check < 0){
+                                        write(STDERR_FILENO, error_message, strlen(error_message));
+                                        exit(1);
+                                    }
+                                    close(fileDescriptor);
+                                }
+                                execv((paths[j] + args[0]).c_str(), args.data());
+                                write(STDERR_FILENO, error_message, strlen(error_message));
+                                exit(1);
+                            }
+                            else{
+                                write(STDERR_FILENO, error_message, strlen(error_message));
+                                delete[] buffer;
+                            }
+                        }
+                    }
+                    if(found != 0){
+                        write(STDERR_FILENO, error_message, strlen(error_message));
+                        delete[] buffer;
+                    }
                 }
-                if(found != 0){
-                    write(STDERR_FILENO, error_message, strlen(error_message));
-                    delete[] buffer;
+                for(size_t i = 0; i < childPids.size(); i++){
+                    waitpid(childPids[i], NULL, 0);
                 }
             }
         }
