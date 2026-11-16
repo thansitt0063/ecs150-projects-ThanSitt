@@ -28,6 +28,10 @@ int BUFFER_SIZE = 1;
 string BASEDIR = "static";
 string SCHEDALG = "FIFO";
 string LOGFILE = "/dev/null";
+deque<MySocket*> buffer;
+pthread_mutex_t bufferLock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t bufferNotFull = PTHREAD_COND_INITIALIZER;
+pthread_cond_t bufferNotEmpty = PTHREAD_COND_INITIALIZER;
 
 vector<HttpService *> services;
 
@@ -104,6 +108,21 @@ void handle_request(MySocket *client) {
   delete client;
 }
 
+void *worker(void *arg) {
+  while (true) {
+    dthread_mutex_lock(&bufferLock);
+    while(buffer.empty()){
+      dthread_cond_wait(&bufferNotEmpty, &bufferLock);
+    }
+    MySocket *myClient = buffer.front();
+    buffer.pop_front();
+    dthread_cond_signal(&bufferNotFull);
+    dthread_mutex_unlock(&bufferLock);
+    handle_request(myClient);
+  }
+  return NULL;
+}
+
 int main(int argc, char *argv[]) {
 
   signal(SIGPIPE, SIG_IGN);
@@ -135,6 +154,11 @@ int main(int argc, char *argv[]) {
     }
   }
 
+  if(PORT <= 0 || THREAD_POOL_SIZE <= 0 || BUFFER_SIZE <= 0){
+    cerr<< "error: -p, -t and -b must be followed by positive integers" << endl;
+    exit(1);
+  }
+
   set_log_file(LOGFILE);
 
   sync_print("init", "");
@@ -145,10 +169,22 @@ int main(int argc, char *argv[]) {
   // for path prefix matching
   services.push_back(new FileService(BASEDIR));
   
+  for(int i = 0; i < THREAD_POOL_SIZE; i++){
+    pthread_t t;
+    dthread_create(&t, NULL, worker, NULL);
+    dthread_detach(t);
+  }
+
   while(true) {
     sync_print("waiting_to_accept", "");
     client = server->accept();
     sync_print("client_accepted", "");
-    handle_request(client);
+    dthread_mutex_lock(&bufferLock);
+    while(buffer.size() >= static_cast<size_t>(BUFFER_SIZE)){
+      dthread_cond_wait(&bufferNotFull, &bufferLock);
+    }
+    buffer.push_back(client);
+    dthread_cond_signal(&bufferNotEmpty);
+    dthread_mutex_unlock(&bufferLock);
   }
 }
