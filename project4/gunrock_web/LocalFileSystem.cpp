@@ -13,6 +13,7 @@ LocalFileSystem::LocalFileSystem(Disk *disk) {
   this->disk = disk;
 }
 
+/* This is where it all begins */
 void LocalFileSystem::readSuperBlock(super_t *super) {
 
 }
