@@ -174,7 +174,119 @@ int LocalFileSystem::read(int inodeNumber, void *buffer, int size) {
 }
 
 int LocalFileSystem::create(int parentInodeNumber, int type, string name) {
-  return 0;
+  inode_t parentInode;
+  // if parentInodeNumber is invalid, ERROR!
+  if(stat(parentInodeNumber, &parentInode) < 0){
+    return -EINVALIDINODE;
+  }
+  // if parent inode type is not a directory, ERROR!
+  if(parentInode.type != UFS_DIRECTORY){
+    return -EINVALIDINODE;
+  }
+  if(name.length() > DIR_ENT_NAME_SIZE - 1 || name.length() == 0){
+    return -EINVALIDNAME;
+  }
+  if(type != UFS_DIRECTORY && type != UFS_REGULAR_FILE){
+    return -EINVALIDTYPE;
+  }
+  int alreadyThere = lookup(parentInodeNumber, name);
+  if(alreadyThere >= 0){
+    inode_t existing;
+    if(stat(alreadyThere, &existing) < 0){
+      return -EINVALIDINODE;
+    }
+    if(existing.type != type){
+      return -EINVALIDTYPE;
+    }
+    return alreadyThere;
+  }
+  super_t super;
+  readSuperBlock(&super);
+  vector<unsigned char> inodeBitmap(super.inode_bitmap_len * UFS_BLOCK_SIZE);
+  readInodeBitmap(&super, inodeBitmap.data());
+  vector<unsigned char> dataBitmap(super.data_bitmap_len * UFS_BLOCK_SIZE);
+  readDataBitmap(&super, dataBitmap.data());
+  vector<inode_t> inodes(super.inode_region_len * (UFS_BLOCK_SIZE / sizeof(inode_t)));
+  readInodeRegion(&super, inodes.data());
+  int newInodeNumber = whereTheFirstFreeBitAt(inodeBitmap.data(), super.num_inodes);
+  if(newInodeNumber < 0){
+    return -ENOTENOUGHSPACE;
+  }
+  int entriesPerBlock = UFS_BLOCK_SIZE / sizeof(dir_ent_t);
+  int parentEntries = parentInode.size / sizeof(dir_ent_t);
+  bool parentNeedsNewBlock = ((parentEntries % entriesPerBlock) == 0);
+  int parentBlocks = parentInode.size / UFS_BLOCK_SIZE;
+  if((parentInode.size % UFS_BLOCK_SIZE) != 0){
+    parentBlocks += 1;
+  }
+  if(parentNeedsNewBlock && parentBlocks >= DIRECT_PTRS){
+    return -ENOTENOUGHSPACE;
+  }
+  int dataBlocksNeeded = 0;
+  if(type == UFS_DIRECTORY){
+    dataBlocksNeeded += 1;
+  }
+  if(parentNeedsNewBlock){
+    dataBlocksNeeded += 1;
+  }
+  int freeDataBlocks = 0;
+  for(int i = 0; i < super.data_region_len; i++){
+    if((dataBitmap[i / 8] & (1 << (i % 8))) == 0){
+      freeDataBlocks++;
+    }
+  }
+  if(dataBlocksNeeded > freeDataBlocks){
+    return -ENOTENOUGHSPACE;
+  }
+  bitTurnsOne(inodeBitmap.data(), newInodeNumber);
+  inode_t &newInode = inodes[newInodeNumber];
+  newInode.type = type;
+  newInode.size = 0;
+  for(int i = 0; i < DIRECT_PTRS; i++){
+    newInode.direct[i] = -1;
+  }
+  if(type == UFS_DIRECTORY){
+    int bit = whereTheFirstFreeBitAt(dataBitmap.data(), super.data_region_len);
+    bitTurnsOne(dataBitmap.data(), bit);
+    int dirBlock = super.data_region_addr + bit;
+    newInode.size = 2 * sizeof(dir_ent_t);
+    newInode.direct[0] = dirBlock;
+    dir_ent_t newEntries[UFS_BLOCK_SIZE / sizeof(dir_ent_t)];
+    memset(newEntries, 0, sizeof(newEntries));
+    for(int i = 0; i < entriesPerBlock; i++){
+      newEntries[i].inum = -1;
+    }
+    strcpy(newEntries[0].name, ".");
+    newEntries[0].inum = newInodeNumber;
+    strcpy(newEntries[1].name, "..");
+    newEntries[1].inum = parentInodeNumber;
+    disk->writeBlock(dirBlock, newEntries);
+  }
+  inode_t &parent = inodes[parentInodeNumber];
+  int blockIndex = parentEntries / entriesPerBlock;
+  int slot = parentEntries % entriesPerBlock;
+  dir_ent_t parentEntriesBlock[UFS_BLOCK_SIZE / sizeof(dir_ent_t)];
+  if(parentNeedsNewBlock){
+    int bit = whereTheFirstFreeBitAt(dataBitmap.data(), super.data_region_len);
+    bitTurnsOne(dataBitmap.data(), bit);
+    parent.direct[blockIndex] = super.data_region_addr + bit;
+    memset(parentEntriesBlock, 0, sizeof(parentEntriesBlock));
+    for(int i = 0; i < entriesPerBlock; i++){
+      parentEntriesBlock[i].inum = -1;
+    }
+  }
+  else{
+    disk->readBlock(parent.direct[blockIndex], parentEntriesBlock);
+  }
+  strcpy(parentEntriesBlock[slot].name, name.c_str());
+  parentEntriesBlock[slot].inum = newInodeNumber;
+  disk->writeBlock(parent.direct[blockIndex], parentEntriesBlock);
+  parent.size += sizeof(dir_ent_t);
+
+  writeInodeBitmap(&super, inodeBitmap.data());
+  writeDataBitmap(&super, dataBitmap.data());
+  writeInodeRegion(&super, inodes.data());
+  return newInodeNumber;
 }
 
 int LocalFileSystem::write(int inodeNumber, const void *buffer, int size) {

@@ -17,12 +17,14 @@ int main(int argc, char *argv[]) {
   }
 
   // Parse command line arguments
-  /*
   Disk *disk = new Disk(argv[1], UFS_BLOCK_SIZE);
   LocalFileSystem *fileSystem = new LocalFileSystem(disk);
   int parentInode = stoi(argv[2]);
   string fileName = string(argv[3]);
-  */
-  
+  int rc = fileSystem->create(parentInode, UFS_REGULAR_FILE, fileName);
+  if (rc < 0) {
+    cerr << "Error creating file" << endl;
+    return 1;
+  }
   return 0;
 }
