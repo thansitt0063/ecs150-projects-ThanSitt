@@ -32,6 +32,8 @@ int main(int argc, char *argv[]) {
     int nextDir = fileSystem->lookup(curDir, splittedPath[i]);
     if(nextDir < 0){
       cerr << "Directory not found" << endl;
+      delete disk;
+      delete fileSystem;
       return 1;
     }
     curDir = nextDir;
@@ -39,6 +41,8 @@ int main(int argc, char *argv[]) {
   inode_t inode;
   if(fileSystem->stat(curDir, &inode) < 0){
     cerr << "Directory not found" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
   if(inode.type == UFS_DIRECTORY){
@@ -46,6 +50,8 @@ int main(int argc, char *argv[]) {
     vector<dir_ent_t> entries(numOfDir);
     if(fileSystem->read(curDir, entries.data(), inode.size) < 0){
       cerr << "Directory not found" << endl;
+      delete disk;
+      delete fileSystem;
       return 1;
     }
     sort(entries.begin(), entries.end(), compareByName);
@@ -56,5 +62,7 @@ int main(int argc, char *argv[]) {
   else{
     cout << curDir << "\t" << splittedPath.back() << endl;
   }
+  delete disk;
+  delete fileSystem;
   return 0;
 }

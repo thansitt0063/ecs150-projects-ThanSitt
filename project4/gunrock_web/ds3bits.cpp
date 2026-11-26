@@ -43,5 +43,7 @@ int main(int argc, char *argv[]) {
     cout << (unsigned int) dataBitmap[i] << " ";
   }
   cout << endl;
+  delete disk;
+  delete fileSystem;
   return 0;
 }

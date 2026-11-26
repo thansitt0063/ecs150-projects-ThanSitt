@@ -30,6 +30,8 @@ int main(int argc, char *argv[]) {
   int fd = open(srcFile.c_str(), O_RDONLY);
   if(fd < 0){
     cerr << "Could not open file" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
   int fileSize = lseek(fd, 0, SEEK_END);
@@ -39,12 +41,18 @@ int main(int argc, char *argv[]) {
   close(fd);
   if(bytesRead != fileSize){
     cerr << "Could not write to dst_file" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
   int returnValFromWrite = fileSystem->write(dstInode, buffer.data(), fileSize);
   if(returnValFromWrite != fileSize){
     cerr << "Could not write to dst_file" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
+  delete disk;
+  delete fileSystem;
   return 0;
 }

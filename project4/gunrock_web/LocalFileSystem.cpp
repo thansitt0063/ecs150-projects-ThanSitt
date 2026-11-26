@@ -361,6 +361,8 @@ int LocalFileSystem::write(int inodeNumber, const void *buffer, int size) {
 }
 
 int LocalFileSystem::unlink(int parentInodeNumber, string name) {
+  //inode_t inode;
+
   return 0;
 }
 

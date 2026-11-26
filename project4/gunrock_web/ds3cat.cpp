@@ -22,10 +22,14 @@ int main(int argc, char *argv[]) {
   inode_t inode;
   if(fileSystem->stat(inodeNumber, &inode) < 0){
     cerr << "Error reading file" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
   if (inode.type == UFS_DIRECTORY){
     cerr << "Error reading file" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
   cout << "File blocks" << endl;
@@ -42,9 +46,13 @@ int main(int argc, char *argv[]) {
   int bytesRead = fileSystem->read(inodeNumber, dataBuffer.data(), inode.size);
   if(bytesRead < 0){
     cerr << "Error reading file" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
   dataBuffer[bytesRead] = '\0';
   cout << dataBuffer.data();
+  delete disk;
+  delete fileSystem;
   return 0;
 }
