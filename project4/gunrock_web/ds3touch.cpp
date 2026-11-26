@@ -24,7 +24,11 @@ int main(int argc, char *argv[]) {
   int rc = fileSystem->create(parentInode, UFS_REGULAR_FILE, fileName);
   if (rc < 0) {
     cerr << "Error creating file" << endl;
+    delete disk;
+    delete fileSystem;
     return 1;
   }
+  delete disk;
+  delete fileSystem;
   return 0;
 }
