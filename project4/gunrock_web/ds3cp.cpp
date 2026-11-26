@@ -1,5 +1,6 @@
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include <fcntl.h>
 #include <stdlib.h>
@@ -22,12 +23,28 @@ int main(int argc, char *argv[]) {
   }
 
   // Parse command line arguments
-  /*
   Disk *disk = new Disk(argv[1], UFS_BLOCK_SIZE);
   LocalFileSystem *fileSystem = new LocalFileSystem(disk);
   string srcFile = string(argv[2]);
   int dstInode = stoi(argv[3]);
-  */
-  
+  int fd = open(srcFile.c_str(), O_RDONLY);
+  if(fd < 0){
+    cerr << "Could not open file" << endl;
+    return 1;
+  }
+  int fileSize = lseek(fd, 0, SEEK_END);
+  lseek(fd, 0, SEEK_SET); 
+  vector<unsigned char> buffer(fileSize);
+  int bytesRead = read(fd, buffer.data(), fileSize);
+  close(fd);
+  if(bytesRead != fileSize){
+    cerr << "Could not write to dst_file" << endl;
+    return 1;
+  }
+  int returnValFromWrite = fileSystem->write(dstInode, buffer.data(), fileSize);
+  if(returnValFromWrite != fileSize){
+    cerr << "Could not write to dst_file" << endl;
+    return 1;
+  }
   return 0;
 }
