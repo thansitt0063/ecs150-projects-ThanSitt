@@ -46,7 +46,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   int returnValFromWrite = fileSystem->write(dstInode, buffer.data(), fileSize);
-  if(returnValFromWrite != fileSize){
+  if(returnValFromWrite < 0){
     cerr << "Could not write to dst_file" << endl;
     delete disk;
     delete fileSystem;

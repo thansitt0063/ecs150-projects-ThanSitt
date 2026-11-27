@@ -362,14 +362,14 @@ int LocalFileSystem::write(int inodeNumber, const void *buffer, int size) {
 
 int LocalFileSystem::unlink(int parentInodeNumber, string name) {
   if(name == "." || name == ".."){
-    return -EINVALIDNAME;
+    return -EUNLINKNOTALLOWED;
   }
   inode_t parentInode;
   if(stat(parentInodeNumber, &parentInode) < 0){
     return -EINVALIDINODE;
   }
   if(parentInode.type != UFS_DIRECTORY){
-    return -EUNLINKNOTALLOWED;
+    return -EINVALIDINODE;
   }
   dir_ent_t *parentEntries = (dir_ent_t *)malloc(parentInode.size);
   int numParentEntries = parentInode.size / sizeof(dir_ent_t);
@@ -419,14 +419,14 @@ int LocalFileSystem::unlink(int parentInodeNumber, string name) {
     disk -> writeBlock(parentInode.direct[fullBlockCount],block);
   }
   free(parentEntries);
-  vector<inode_t> inodes(super.inode_region_addr * UFS_BLOCK_SIZE / sizeof(inode_t));
+  vector<inode_t> inodes(super.inode_region_len * UFS_BLOCK_SIZE / sizeof(inode_t));
   readInodeRegion(&super, inodes.data());
   inodes[parentInodeNumber] = parentInode;
   writeInodeRegion(&super, inodes.data());
   vector<unsigned char> dataBitmap(super.data_bitmap_len * UFS_BLOCK_SIZE);
   readDataBitmap(&super, dataBitmap.data());
   if(newParentBlockCount < oldParentBlockCount){
-    int bitmapindex = parentInode.direct[newParentBlockCount] = super.data_region_addr;
+    int bitmapindex = parentInode.direct[newParentBlockCount] - super.data_region_addr;
     dataBitmap[bitmapindex / 8] &= ~(0x1 << (bitmapindex % 8));
   }
   int childBlockCount = (child.size + UFS_BLOCK_SIZE - 1) / UFS_BLOCK_SIZE;
@@ -435,7 +435,7 @@ int LocalFileSystem::unlink(int parentInodeNumber, string name) {
     dataBitmap[bitmapIndex / 8] &= ~(0x1 << (bitmapIndex % 8));
   }
   writeDataBitmap(&super, dataBitmap.data());
-  vector<unsigned char> inodeBitmap(super.data_bitmap_len * UFS_BLOCK_SIZE);
+  vector<unsigned char> inodeBitmap(super.inode_bitmap_len * UFS_BLOCK_SIZE);
   readInodeBitmap(&super, inodeBitmap.data());
   inodeBitmap[childInodeNumber / 8] &= ~(0x1 << (childInodeNumber % 8));
   writeInodeBitmap(&super, inodeBitmap.data());
