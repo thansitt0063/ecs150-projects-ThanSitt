@@ -361,8 +361,83 @@ int LocalFileSystem::write(int inodeNumber, const void *buffer, int size) {
 }
 
 int LocalFileSystem::unlink(int parentInodeNumber, string name) {
-  //inode_t inode;
-
+  if(name == "." || name == ".."){
+    return -EINVALIDNAME;
+  }
+  inode_t parentInode;
+  if(stat(parentInodeNumber, &parentInode) < 0){
+    return -EINVALIDINODE;
+  }
+  if(parentInode.type != UFS_DIRECTORY){
+    return -EUNLINKNOTALLOWED;
+  }
+  dir_ent_t *parentEntries = (dir_ent_t *)malloc(parentInode.size);
+  int numParentEntries = parentInode.size / sizeof(dir_ent_t);
+  int bytesRead = read(parentInodeNumber, parentEntries, parentInode.size);
+  if(bytesRead < 0){
+    free(parentEntries);
+    return bytesRead;
+  }
+  if(bytesRead != parentInode.size){
+    free(parentEntries);
+    return -EINVALIDSIZE;
+  }
+  int entryIndex = 0;
+  while(entryIndex < numParentEntries && parentEntries[entryIndex].name != name){
+    entryIndex++;
+  }
+  if(entryIndex == numParentEntries){
+    free(parentEntries);
+    return 0;
+  }
+  int childInodeNumber = parentEntries[entryIndex].inum;
+  inode_t child;
+  if(stat(childInodeNumber, &child) < 0){
+    free(parentEntries);
+    return -EINVALIDINODE;
+  }
+  if(child.type == UFS_DIRECTORY && child.size != 2 * sizeof(dir_ent_t)){
+    free(parentEntries);
+    return -EDIRNOTEMPTY;
+  }
+  super_t super;
+  readSuperBlock(&super);
+  int oldParentBlockCount = (parentInode.size + UFS_BLOCK_SIZE - 1) / UFS_BLOCK_SIZE;
+  for(int i = entryIndex; i + 1 < numParentEntries; i++){
+    parentEntries[i] = parentEntries[i + 1];
+  }
+  parentInode.size -= sizeof(dir_ent_t);
+  int newParentBlockCount = (parentInode.size + UFS_BLOCK_SIZE - 1) / UFS_BLOCK_SIZE;
+  int fullBlockCount = parentInode.size / UFS_BLOCK_SIZE;
+  for(int i = 0; i < fullBlockCount; i++){
+    disk->writeBlock(parentInode.direct[i], parentEntries + i * UFS_BLOCK_SIZE / sizeof(dir_ent_t));
+  }
+  int remainingBytes = parentInode.size % UFS_BLOCK_SIZE;
+  if(remainingBytes > 0){
+    char block[UFS_BLOCK_SIZE] = {};
+    memcpy(block, parentEntries + fullBlockCount * UFS_BLOCK_SIZE / sizeof(dir_ent_t), remainingBytes);
+    disk -> writeBlock(parentInode.direct[fullBlockCount],block);
+  }
+  free(parentEntries);
+  vector<inode_t> inodes(super.inode_region_addr * UFS_BLOCK_SIZE / sizeof(inode_t));
+  readInodeRegion(&super, inodes.data());
+  inodes[parentInodeNumber] = parentInode;
+  writeInodeRegion(&super, inodes.data());
+  vector<unsigned char> dataBitmap(super.data_bitmap_len * UFS_BLOCK_SIZE);
+  readDataBitmap(&super, dataBitmap.data());
+  if(newParentBlockCount < oldParentBlockCount){
+    int bitmapindex = parentInode.direct[newParentBlockCount] = super.data_region_addr;
+    dataBitmap[bitmapindex / 8] &= ~(0x1 << (bitmapindex % 8));
+  }
+  int childBlockCount = (child.size + UFS_BLOCK_SIZE - 1) / UFS_BLOCK_SIZE;
+  for(int i = 0; i < childBlockCount; i++){
+    int bitmapIndex = child.direct[i] - super.data_region_addr;
+    dataBitmap[bitmapIndex / 8] &= ~(0x1 << (bitmapIndex % 8));
+  }
+  writeDataBitmap(&super, dataBitmap.data());
+  vector<unsigned char> inodeBitmap(super.data_bitmap_len * UFS_BLOCK_SIZE);
+  readInodeBitmap(&super, inodeBitmap.data());
+  inodeBitmap[childInodeNumber / 8] &= ~(0x1 << (childInodeNumber % 8));
+  writeInodeBitmap(&super, inodeBitmap.data());
   return 0;
 }
-
